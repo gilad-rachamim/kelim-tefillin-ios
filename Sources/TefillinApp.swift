@@ -9,6 +9,7 @@ let ink = Color(red: 0.06, green: 0.11, blue: 0.11)
 struct TefillinApp: App {
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
+    @AppStorage("seenGuide") private var seenGuide = false
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +17,11 @@ struct TefillinApp: App {
                 TodayView().tabItem { Label("היום", systemImage: "sun.max") }
                 OrderView().tabItem { Label("הסדר", systemImage: "book") }
                 SettingsView().tabItem { Label("הגדרות", systemImage: "gearshape") }
+            }
+            .fullScreenCover(isPresented: Binding(get: { !seenGuide }, set: { seenGuide = !$0 })) {
+                GuideView { seenGuide = true }
+                    .environment(\.layoutDirection, .rightToLeft)
+                    .preferredColorScheme(.dark).tint(gold)
             }
             .environmentObject(store)
             .environment(\.layoutDirection, .rightToLeft)
@@ -29,6 +35,7 @@ struct TefillinApp: App {
 
 struct TodayView: View {
     @EnvironmentObject var store: Store
+    @AppStorage("seenGuide") private var seenGuide = false
 
     var body: some View {
         let today = Date()
@@ -36,6 +43,11 @@ struct TodayView: View {
         let doneAt = store.done[store.key(today)]
         ScrollView {
             VStack(spacing: 18) {
+                HStack {
+                    Spacer()
+                    Button { seenGuide = false } label: { Image(systemName: "questionmark.circle").font(.title2) }
+                        .accessibilityLabel("איך זה עובד")
+                }
                 Text(Luach.hebrewDate(today)).font(.title2.bold()).foregroundStyle(gold)
                 if let ss = store.sunset(today) {
                     Text("שקיעה ב\(store.place): \(ss.formatted(date: .omitted, time: .shortened))").font(.headline)
