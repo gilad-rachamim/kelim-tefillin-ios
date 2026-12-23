@@ -30,3 +30,28 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hakelim.tefillin
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  TefillinTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [UnitTests]
+    dependencies: [{target: Tefillin}]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  TefillinUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{target: Tefillin}]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Tefillin
+schemes:
+  Tefillin:
+    build:
+      targets: {Tefillin: all, TefillinTests: [test], TefillinUITests: [test]}
+    test:
+      targets: [TefillinTests, TefillinUITests]
+    archive:
+      config: Release
