@@ -15,6 +15,8 @@ enum TestHooks {
         return f.date(from: s + " 12:00")
     }
 
+    static var cacheCleared = false
+
     static func reset() {
         guard ProcessInfo.processInfo.environment["UITEST_RESET"] == "1", let id = Bundle.main.bundleIdentifier else { return }
         UserDefaults.standard.removePersistentDomain(forName: id)
@@ -31,6 +33,13 @@ enum TestHooks {
         if env["UITEST_OFFLINE"] == "1" {
             web.configuration.websiteDataStore.proxyConfigurations =
                 [ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: 1))]
+            // "בלי רשת" צריך להיות גם בלי מטמון, אחרת דף שנטען בבדיקה קודמת מוצג ממנו
+            if !cacheCleared {
+                cacheCleared = true
+                web.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                                                              modifiedSince: .distantPast) { load(web, request) }
+                return
+            }
         }
         if env["UITEST_RESET"] != nil {
             let blocked = ["googletagmanager", "google-analytics", "doubleclick", "workers\\\\.dev", "script\\\\.google", "track\\\\.js", "vercel"]

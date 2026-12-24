@@ -159,6 +159,9 @@ final class TefillinUITests: XCTestCase {
         let picker = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "המיקום שלי")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         picker.tap()
+        // בטקסט גדול התפריט נפתח בסופו: גוללים אליו
+        let city = app.buttons["תל אביב"].firstMatch
+        for _ in 0..<8 where !city.exists { app.collectionViews.element(boundBy: app.collectionViews.count - 1).swipeDown() }
         tap("תל אביב")
         relaunch()
         sleep(3) // אם המיקום היה דורס, זה היה קורה עכשיו
