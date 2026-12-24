@@ -39,7 +39,9 @@ final class TefillinUITests: XCTestCase {
     }
 
     private func text(_ part: String) -> XCUIElement {
-        app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+        // iOS עוטף ערכים משובצים בתווי כיווניות נסתרים (U+2068/2069)
+        let chars = part.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\p{Cf}*")
+        return app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "(?s).*" + chars + ".*")).firstMatch
     }
 
     private func has(_ part: String, _ wait: TimeInterval = 15) -> Bool { text(part).waitForExistence(timeout: wait) }
@@ -152,6 +154,15 @@ final class TefillinUITests: XCTestCase {
         XCTAssertTrue(has("שקיעה בהמיקום שלי") || has("שקיעה ב"), "no sunset line")
         relaunch()
         XCTAssertTrue(has("המיקום שלי"), "location was not saved")
+        // עיר שנבחרה אחרי מתן הרשאת מיקום לא נדרסת בפתיחה הבאה
+        tab("הגדרות")
+        let picker = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "המיקום שלי")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.tap()
+        tap("תל אביב")
+        relaunch()
+        sleep(3) // אם המיקום היה דורס, זה היה קורה עכשיו
+        XCTAssertTrue(has("שקיעה בתל אביב"), "chosen city was overwritten by location")
     }
 
     func testEnableReminders() {

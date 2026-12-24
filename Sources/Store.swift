@@ -22,6 +22,7 @@ struct City: Identifiable, Hashable {
 final class Store: NSObject, ObservableObject, CLLocationManagerDelegate, UNUserNotificationCenterDelegate {
     private let d = UserDefaults.standard
     private let locator = CLLocationManager()
+    private var wantsLocation = false // המשתמש ביקש "לפי המיקום שלי" ועוד לא קיבלנו
 
     @Published var place: String { didSet { d.set(place, forKey: "place"); changed() } }
     @Published var morningOn: Bool { didSet { d.set(morningOn, forKey: "morningOn"); changed() } }
@@ -83,25 +84,30 @@ final class Store: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     }
 
     func choose(_ city: City) {
+        wantsLocation = false
         lat = city.lat; lon = city.lon
         d.set(lat, forKey: "lat"); d.set(lon, forKey: "lon")
         place = city.name
     }
 
     func useMyLocation() {
+        wantsLocation = true
         locator.requestWhenInUseAuthorization()
         locator.requestLocation()
     }
 
     func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) {
-        guard let c = l.last?.coordinate else { return }
+        // תשובה שהגיעה אחרי שנבחרה עיר לא דורסת את הבחירה
+        guard wantsLocation || place == "המיקום שלי", let c = l.last?.coordinate else { return }
+        wantsLocation = false
         lat = c.latitude; lon = c.longitude
         d.set(lat, forKey: "lat"); d.set(lon, forKey: "lon")
         place = "המיקום שלי"
     }
     func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {}
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
-        if m.authorizationStatus == .authorizedWhenInUse { m.requestLocation() }
+        // מרעננים מיקום רק למי שבחר בו; אחרת העיר שנבחרה הייתה נדרסת בכל פתיחה
+        if m.authorizationStatus == .authorizedWhenInUse && (wantsLocation || place == "המיקום שלי") { m.requestLocation() }
     }
 
     func askNotifications() {
