@@ -118,6 +118,22 @@ final class TefillinUITests: XCTestCase {
         audit("3-shabbat")
     }
 
+    /// התפריט נפתח לפעמים בסופו, והקשה בזמן האנימציה הולכת לאיבוד: גוללים בתוך התפריט, ומקישים עד שהשורה מציגה את העיר
+    private func chooseTelAviv() {
+        let city = app.buttons["תל אביב"].firstMatch
+        let chosen = app.buttons.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "עיר", "תל אביב")).firstMatch
+        sleep(1)
+        for _ in 0..<10 where !(city.exists && city.isHittable) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.65)))
+        }
+        for _ in 0..<3 {
+            if city.exists && city.isHittable { city.tap() }
+            if chosen.waitForExistence(timeout: 4) { return }
+        }
+        XCTFail("city was not chosen from the menu")
+    }
+
     func testCityAndSettingsSurviveRelaunch() {
         launch()
         XCTAssertTrue(has("שקיעה בירושלים"))
@@ -125,7 +141,7 @@ final class TefillinUITests: XCTestCase {
         let picker = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "ירושלים")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         picker.tap()
-        tap("תל אביב")
+        chooseTelAviv()
         let morning = app.switches["תזכורת בבוקר"]
         XCTAssertTrue(morning.waitForExistence(timeout: 10))
         XCTAssertEqual(app.datePickers.count, 1)
@@ -159,10 +175,7 @@ final class TefillinUITests: XCTestCase {
         let picker = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "המיקום שלי")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         picker.tap()
-        // בטקסט גדול התפריט נפתח בסופו: גוללים אליו
-        let city = app.buttons["תל אביב"].firstMatch
-        for _ in 0..<8 where !city.exists { app.collectionViews.element(boundBy: app.collectionViews.count - 1).swipeDown() }
-        tap("תל אביב")
+        chooseTelAviv()
         relaunch()
         sleep(3) // אם המיקום היה דורס, זה היה קורה עכשיו
         XCTAssertTrue(has("שקיעה בתל אביב"), "chosen city was overwritten by location")
