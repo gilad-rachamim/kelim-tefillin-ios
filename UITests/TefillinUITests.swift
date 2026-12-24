@@ -1,16 +1,24 @@
 import XCTest
+import CoreLocation
 
 final class TefillinUITests: XCTestCase {
     private var app = XCUIApplication()
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
-    override func setUp() { continueAfterFailure = true }
+    override func setUp() { continueAfterFailure = false }
 
-    private func launch(api: String = "http://127.0.0.1:8765/ok") {
-        // הווים נקראים באפליקציה רק בתוך #if DEBUG
-        app.launchEnvironment = ["UITEST_RESET": "1", "UITEST_API": api]
-        // מדלג על מדריך הפתיחה (@AppStorage("seenGuide"))
-        app.launchArguments = ["-seenGuide", "YES"]
+    /// reset: מצב נקי. today: יום רביעי רגיל, אלא אם נאמר אחרת.
+    private func launch(reset: Bool = true, today: String = "2026-12-23", guide: Bool = false, offline: Bool = true) {
+        app.launchEnvironment = ["UITEST_RESET": reset ? "1" : "0", "UITEST_NOW": today]
+        if offline { app.launchEnvironment["UITEST_OFFLINE"] = "1" }
+        app.launchArguments = guide ? [] : ["-seenGuide", "YES"]
         app.launch()
+    }
+
+    private func relaunch(today: String = "2026-12-23", guide: Bool = false) {
+        sleep(1) // לתת ל-UserDefaults להישמר
+        app.terminate()
+        launch(reset: false, today: today, guide: guide)
     }
 
     private func shot(_ name: String) {
@@ -30,34 +38,152 @@ final class TefillinUITests: XCTestCase {
         } catch { print("AUDIT \(name): failed to run \(error)") }
     }
 
-    private func has(_ part: String, _ wait: TimeInterval = 20) -> Bool {
-        app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch.waitForExistence(timeout: wait)
+    private func text(_ part: String) -> XCUIElement {
+        app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    private func has(_ part: String, _ wait: TimeInterval = 15) -> Bool { text(part).waitForExistence(timeout: wait) }
+
+    private func reveal(_ e: XCUIElement, _ name: String) {
+        XCTAssertTrue(e.waitForExistence(timeout: 15), "missing \(name)")
+        for _ in 0..<6 where !e.isHittable { app.swipeUp() }
     }
 
     private func tap(_ label: String) {
         let button = app.buttons[label].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 15), "missing button \(label)")
-        for _ in 0..<5 where !button.isHittable { app.swipeUp() }
+        reveal(button, label)
         button.tap()
     }
 
-    func testFirstRunGuide() {
-        app.launchArguments = ["-seenGuide", "NO"]
-        app.launch()
-        audit("0-guide")
-    }
+    private func tab(_ name: String) { app.tabBars.buttons[name].tap() }
 
-    func testEveryTabOpens() {
-        launch()
-        audit("1-home")
-        let tabs = app.tabBars.buttons
-        for i in 0..<tabs.count {
-            tabs.element(boundBy: i).tap()
-            audit("tab-\(i)")
+    private var streak: String { app.staticTexts["streak"].label }
+
+    private func allow() {
+        for label in ["Allow While Using App", "Allow", "אישור", "לאשר", "בעת השימוש באפליקציה"] {
+            let b = springboard.buttons[label]
+            if b.waitForExistence(timeout: label == "Allow While Using App" ? 6 : 1) { b.tap(); return }
         }
-        XCTAssertEqual(app.state, .runningForeground)
     }
 
-    // להוסיף בדיקה לכל מסלול: הדרך הרגילה, סירוב להסכמה, מגבלה (api: ".../limit"),
-    // בלי רשת (api: "http://127.0.0.1:1/x"), ושהמקלדת לא מסתירה את הכפתור הראשי (isHittable)
+    func testGuideShowsOnceAndCanReopen() {
+        launch(guide: true)
+        XCTAssertTrue(has("לא מפספסים יום"))
+        audit("0-guide")
+        tap("הבא")
+        XCTAssertTrue(has("נגיעה אחת"))
+        tap("הבא")
+        XCTAssertTrue(has("תזכורות, אם תרצו"))
+        tap("מתחילים")
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 10))
+        relaunch(guide: true)
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 10))
+        XCTAssertFalse(text("לא מפספסים יום").exists, "guide must not return after relaunch")
+        tap("איך זה עובד")
+        XCTAssertTrue(has("לא מפספסים יום"))
+        tap("דלג")
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 10))
+    }
+
+    func testMarkSurvivesRelaunchAndUndo() {
+        launch()
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 15))
+        XCTAssertEqual(streak, "0")
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].isHittable, "main button must be visible without scrolling")
+        audit("1-today")
+        tap("הנחתי תפילין ✓")
+        XCTAssertTrue(has("הנחתם היום"))
+        XCTAssertEqual(streak, "1")
+        audit("2-done")
+        relaunch()
+        XCTAssertTrue(has("הנחתם היום"), "the mark was not saved")
+        XCTAssertEqual(streak, "1")
+        // למחרת הרצף נשמר, והיום עוד לא סומן
+        relaunch(today: "2026-12-24")
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 10))
+        XCTAssertEqual(streak, "1")
+        tap("הנחתי תפילין ✓")
+        XCTAssertEqual(streak, "2")
+        tap("ביטול הסימון")
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 5))
+        XCTAssertEqual(streak, "1")
+    }
+
+    func testShabbatHasNoButton() {
+        launch(today: "2026-12-26")
+        XCTAssertTrue(has("היום שבת"))
+        XCTAssertFalse(app.buttons["הנחתי תפילין ✓"].exists)
+        audit("3-shabbat")
+    }
+
+    func testCityAndSettingsSurviveRelaunch() {
+        launch()
+        XCTAssertTrue(has("שקיעה בירושלים"))
+        tab("הגדרות")
+        let picker = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "ירושלים")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.tap()
+        tap("תל אביב")
+        let morning = app.switches["תזכורת בבוקר"]
+        XCTAssertTrue(morning.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.datePickers.count, 1)
+        morning.switches.firstMatch.exists ? morning.switches.firstMatch.tap() : morning.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForNonExistence(timeout: 5), "time picker should hide")
+        audit("4-settings")
+        relaunch()
+        XCTAssertTrue(has("שקיעה בתל אביב"))
+        tab("הגדרות")
+        XCTAssertTrue(app.switches["תזכורת בבוקר"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.switches["תזכורת בבוקר"].value as? String, "0")
+        XCTAssertEqual(app.datePickers.count, 0)
+        tab("היום")
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 10))
+    }
+
+    func testMyLocation() {
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 29.557, longitude: 34.952))
+        launch()
+        tab("הגדרות")
+        tap("לפי המיקום שלי")
+        allow()
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "המיקום שלי")).element(boundBy: 1)
+            .waitForExistence(timeout: 20) || has("המיקום שלי", 5), "location not applied")
+        tab("היום")
+        XCTAssertTrue(has("שקיעה בהמיקום שלי") || has("שקיעה ב"), "no sunset line")
+        relaunch()
+        XCTAssertTrue(has("המיקום שלי"), "location was not saved")
+    }
+
+    func testEnableReminders() {
+        launch()
+        let button = app.buttons["להפעיל תזכורות"]
+        // ההרשאה נשמרת בסימולטור בין בדיקות; בהרצה ראשונה הכפתור קיים
+        guard button.waitForExistence(timeout: 8) else { return }
+        reveal(button, "להפעיל תזכורות")
+        button.tap()
+        allow()
+        XCTAssertTrue(button.waitForNonExistence(timeout: 10), "button should disappear after allowing")
+        relaunch()
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["להפעיל תזכורות"].waitForExistence(timeout: 3))
+    }
+
+    func testOrderPageLoadsFromSite() {
+        launch(offline: false) // טעינה אמיתית של הדף; מדידה וסטטיסטיקה חסומות בווים
+        tab("הסדר")
+        let step = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "תפילין של יד")).firstMatch
+        XCTAssertTrue(step.waitForExistence(timeout: 60), "order page did not load")
+        audit("5-order")
+        tab("היום")
+        XCTAssertTrue(app.buttons["הנחתי תפילין ✓"].waitForExistence(timeout: 10))
+    }
+
+    func testOrderPageOffline() {
+        launch()
+        tab("הסדר")
+        XCTAssertTrue(has("אין חיבור לרשת", 40), "offline must show a message, not a blank screen")
+        audit("6-offline")
+        tap("לנסות שוב")
+        XCTAssertTrue(has("אין חיבור לרשת", 40))
+    }
 }

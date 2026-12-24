@@ -37,7 +37,7 @@ final class Store: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         place = d.string(forKey: "place") ?? "ירושלים"
         morningOn = d.object(forKey: "morningOn") as? Bool ?? true
         morning = d.object(forKey: "morning") as? Date
-            ?? Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: Date())!
+            ?? Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: appNow())!
         before = d.object(forKey: "before") as? Int ?? 30
         moedOn = d.bool(forKey: "moedOn")
         done = d.dictionary(forKey: "done") as? [String: String] ?? [:]
@@ -59,17 +59,17 @@ final class Store: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
 
     func skip(_ date: Date) -> Bool { let k = Luach.kind(date); return k.off || (k.moed && !moedOn) }
     func sunset(_ date: Date) -> Date? { Sun.sunset(date, lat: lat, lon: lon) }
-    func day(_ offset: Int) -> Date { Calendar.current.date(byAdding: .day, value: offset, to: Date())! }
+    func day(_ offset: Int) -> Date { Calendar.current.date(byAdding: .day, value: offset, to: appNow())! }
 
     func markDone() {
         let f = DateFormatter(); f.dateFormat = "HH:mm"
-        done[key(Date())] = f.string(from: Date())
+        done[key(appNow())] = f.string(from: appNow())
     }
-    func unmark() { done[key(Date())] = nil }
+    func unmark() { done[key(appNow())] = nil }
 
     /// רצף ימים; שבתות וחגים לא שוברים אותו.
     var streak: Int {
-        var i = done[key(Date())] == nil ? -1 : 0
+        var i = done[key(appNow())] == nil ? -1 : 0
         var n = 0
         while i > -400 {
             let date = day(i)
@@ -110,32 +110,38 @@ final class Store: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         }
     }
 
-    /// אייפון שומר עד 64 התראות ממתינות: מתזמנים 30 יום קדימה, ומרעננים בכל פתיחה.
-    func changed() {
-        let center = UNUserNotificationCenter.current()
-        center.removeAllPendingNotificationRequests()
+    struct Planned { let id: String; let at: Date; let title: String; let body: String }
+
+    /// מה צריך להתריע ב-30 הימים הקרובים: בלי שבתות וחגים, ובלי יום שכבר סומן.
+    func plan() -> [Planned] {
+        var out: [Planned] = []
         for i in 0..<30 {
             let date = day(i)
             if skip(date) || done[key(date)] != nil { continue }
             if morningOn {
                 let t = Calendar.current.dateComponents([.hour, .minute], from: morning)
                 if let at = Calendar.current.date(bySettingHour: t.hour!, minute: t.minute!, second: 0, of: date) {
-                    add("m\(i)", at, "זמן להניח תפילין", "בוקר טוב! לחיצה ארוכה לסימון \"הנחתי\".")
+                    out.append(Planned(id: "m\(i)", at: at, title: "זמן להניח תפילין", body: "בוקר טוב! לחיצה ארוכה לסימון \"הנחתי\"."))
                 }
             }
             if let ss = sunset(date) {
-                add("s\(i)", ss.addingTimeInterval(Double(-before * 60)), "עוד לא סימנתם תפילין", "השקיעה בעוד \(before) דקות.")
+                out.append(Planned(id: "s\(i)", at: ss.addingTimeInterval(Double(-before * 60)), title: "עוד לא סימנתם תפילין", body: "השקיעה בעוד \(before) דקות."))
             }
         }
+        return out.filter { $0.at > appNow() }
     }
 
-    private func add(_ id: String, _ at: Date, _ title: String, _ body: String) {
-        guard at > Date() else { return }
-        let c = UNMutableNotificationContent()
-        c.title = title; c.body = body; c.sound = .default; c.categoryIdentifier = "remind"
-        let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c,
-            trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+    /// אייפון שומר עד 64 התראות ממתינות: מתזמנים 30 יום קדימה, ומרעננים בכל פתיחה.
+    func changed() {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        for p in plan() {
+            let c = UNMutableNotificationContent()
+            c.title = p.title; c.body = p.body; c.sound = .default; c.categoryIdentifier = "remind"
+            let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: p.at)
+            center.add(UNNotificationRequest(identifier: p.id, content: c,
+                trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

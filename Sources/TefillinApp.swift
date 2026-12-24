@@ -11,6 +11,8 @@ struct TefillinApp: App {
     @Environment(\.scenePhase) private var phase
     @AppStorage("seenGuide") private var seenGuide = false
 
+    init() { TestHooks.reset() }
+
     var body: some Scene {
         WindowGroup {
             TabView {
@@ -38,7 +40,7 @@ struct TodayView: View {
     @AppStorage("seenGuide") private var seenGuide = false
 
     var body: some View {
-        let today = Date()
+        let today = appNow()
         let kind = Luach.kind(today)
         let doneAt = store.done[store.key(today)]
         ScrollView {
@@ -65,7 +67,7 @@ struct TodayView: View {
                     .buttonStyle(.borderedProminent).foregroundStyle(ink)
                 }
                 VStack {
-                    Text("\(store.streak)").font(.system(size: 64, weight: .heavy)).foregroundStyle(gold)
+                    Text("\(store.streak)").accessibilityIdentifier("streak").font(.system(size: 64, weight: .heavy)).foregroundStyle(gold)
                     Text("ימים ברצף")
                 }
                 HStack(spacing: 8) {
@@ -126,17 +128,48 @@ struct SettingsView: View {
 }
 
 struct OrderView: View {
-    var body: some View { NusachWeb().ignoresSafeArea(edges: .bottom) }
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        ZStack {
+            NusachWeb(failed: $failed).id(attempt).ignoresSafeArea(edges: .bottom)
+            // בלי רשת הדף לא נטען: מסבירים ומאפשרים לנסות שוב, במקום מסך ריק
+            if failed {
+                ContentUnavailableView {
+                    Label("אין חיבור לרשת", systemImage: "wifi.slash")
+                } description: {
+                    Text("סדר ההנחה והברכות נטענים מהאתר. התחברו לרשת ונסו שוב.")
+                } actions: {
+                    Button("לנסות שוב") { failed = false; attempt += 1 }.buttonStyle(.borderedProminent).foregroundStyle(ink)
+                }
+                .background(ink)
+            }
+        }
+    }
 }
 
 /// הסדר והברכות – מהדף באתר, כדי שיהיה נוסח אחד בלבד.
 struct NusachWeb: UIViewRepresentable {
+    @Binding var failed: Bool
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var failed: Binding<Bool>
+        init(_ failed: Binding<Bool>) { self.failed = failed }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { failed.wrappedValue = true }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($failed) }
+
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         let js = "try{sessionStorage.setItem('hk_app','1')}catch(e){};document.addEventListener('DOMContentLoaded',function(){var s=document.createElement('style');s.textContent='a[href*=\"play.google.com\"]{display:none!important}';document.head.appendChild(s)})"
         config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: config)
-        web.load(URLRequest(url: URL(string: "https://hakelim.com/kodesh/tefillin/?utm_source=tefillin_app&utm_medium=ios#tefillin")!))
+        web.navigationDelegate = context.coordinator
+        TestHooks.load(web, URLRequest(url: URL(string: "https://hakelim.com/kodesh/tefillin/?utm_source=tefillin_app&utm_medium=ios#tefillin")!))
         return web
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
